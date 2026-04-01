@@ -1,0 +1,23 @@
+# Local PostgreSQL for ACES+ API. Matches DATABASE_URL in .env.local:
+# postgresql://postgres:yourpassword@localhost:5432/acesplus
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: aces-plus-postgres
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: yourpassword
+      POSTGRES_DB: acesplus
+    volumes:
+      - aces_plus_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d acesplus"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  aces_plus_pgdata:

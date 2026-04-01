@@ -1,0 +1,29 @@
+{
+  "name": "aces-plus",
+  "version": "1.0.0",
+  "description": "ACES+ - Augustana College Express Service Enhanced Transportation Platform",
+  "private": true,
+  "workspaces": [
+    "packages/api",
+    "packages/apps/dispatcher-dashboard",
+    "packages/apps/rider-driver-app",
+    "packages/types",
+    "packages/shared"
+  ],
+  "scripts": {
+    "db:up": "docker compose up -d postgres",
+    "db:down": "docker compose down",
+    "db:logs": "docker compose logs -f postgres",
+    "dev": "concurrently -n api,dashboard,rider \"npm run dev --workspace=packages/api\" \"npm run dev --workspace=packages/apps/dispatcher-dashboard\" \"npm run dev --workspace=packages/apps/rider-driver-app\"",
+    "dev:api": "npm run dev --workspace=packages/api",
+    "dev:dashboard": "npm run dev --workspace=packages/apps/dispatcher-dashboard",
+    "dev:rider": "npm run dev --workspace=packages/apps/rider-driver-app",
+    "build": "npm run build --workspaces"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  },
+  "overrides": {
+    "@tootallnate/once": "^3.0.1"
+  }
+}

@@ -1,0 +1,12 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer components {
+  .btn-primary   { @apply bg-navy text-white px-4 py-3 rounded-xl font-semibold hover:bg-navy-light transition-colors disabled:opacity-50 disabled:cursor-not-allowed w-full; }
+  .btn-secondary { @apply border border-navy text-navy px-4 py-3 rounded-xl font-semibold hover:bg-gray-50 transition-colors w-full; }
+  .btn-gold      { @apply bg-gold text-navy px-4 py-3 rounded-xl font-semibold hover:bg-gold-dark transition-colors w-full; }
+  .btn-danger    { @apply bg-red-500 text-white px-4 py-3 rounded-xl font-semibold hover:opacity-90 transition-colors w-full; }
+  .card          { @apply bg-white border border-gray-200 rounded-2xl p-5 shadow-sm; }
+  .status-badge  { @apply text-xs font-semibold px-2.5 py-1 rounded-full; }
+}

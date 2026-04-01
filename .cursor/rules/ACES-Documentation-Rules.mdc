@@ -1,0 +1,5 @@
+---
+alwaysApply: true
+---
+
+Always refer to @aces__all_documentation.md for all API methods, components, and configs. Do not use any functions, patterns, or structures not documented there. If something is unclear or not in the docs, say so instead of guessing.
