@@ -18,6 +18,7 @@
     "dev:api": "npm run dev --workspace=packages/api",
     "dev:dashboard": "npm run dev --workspace=packages/apps/dispatcher-dashboard",
     "dev:rider": "npm run dev --workspace=packages/apps/rider-driver-app",
+    "db:seed": "npm run db:seed --workspace=packages/api",
     "build": "npm run build --workspaces"
   },
   "devDependencies": {

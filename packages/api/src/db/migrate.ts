@@ -21,6 +21,8 @@ export const migrate = async (): Promise<void> => {
         updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )`);
 
+    await client.query(`ALTER TABLE IF EXISTS users ADD COLUMN IF NOT EXISTS avatar_url TEXT`);
+
     await client.query(`
       CREATE TABLE IF NOT EXISTS drivers (
         driver_id            UUID PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,

@@ -12,8 +12,10 @@ export const googleCallback = async (req: Request, res: Response): Promise<void>
     const profile = (req as any).user as {
       emails: { value: string }[];
       name: { givenName: string; familyName: string };
+      photos?: { value: string }[];
     };
     const email = profile.emails[0].value;
+    const avatarUrl = profile.photos?.[0]?.value ?? null;
 
     if (!email.endsWith(`@${AUGUSTANA_DOMAIN}`)) {
       res.redirect(`${config.allowedOrigins[0]}/auth/error?reason=invalid_domain`);
@@ -21,14 +23,15 @@ export const googleCallback = async (req: Request, res: Response): Promise<void>
     }
 
     const { rows } = await pool.query(
-      `INSERT INTO users (user_id, email, first_name, last_name, role)
-       VALUES ($1, $2, $3, $4, 'Rider')
+      `INSERT INTO users (user_id, email, first_name, last_name, role, avatar_url)
+       VALUES ($1, $2, $3, $4, 'Rider', $5)
        ON CONFLICT (email) DO UPDATE
          SET first_name = EXCLUDED.first_name,
              last_name  = EXCLUDED.last_name,
+             avatar_url = EXCLUDED.avatar_url,
              updated_at = NOW()
-       RETURNING user_id, email, first_name, last_name, role, is_active`,
-      [uuidv4(), email, profile.name.givenName, profile.name.familyName]
+       RETURNING user_id, email, first_name, last_name, role, is_active, avatar_url`,
+      [uuidv4(), email, profile.name.givenName, profile.name.familyName, avatarUrl]
     );
 
     const user = rows[0];
@@ -59,7 +62,7 @@ export const getMe = async (req: Request, res: Response): Promise<void> => {
   try {
     const authReq = req as any;
     const { rows } = await pool.query(
-      `SELECT u.user_id, u.email, u.first_name, u.last_name, u.role, u.is_active,
+      `SELECT u.user_id, u.email, u.first_name, u.last_name, u.role, u.is_active, u.avatar_url,
               d.vehicle_identifier, d.is_on_shift, d.current_ride_id
        FROM users u
        LEFT JOIN drivers d ON d.driver_id = u.user_id

@@ -5,6 +5,7 @@ import { Ride } from '@aces-plus/types';
 import api from '../services/api';
 import { useAuthStore } from '../contexts/authStore';
 import { MapsShell } from '../components/MapsShell';
+import { requestNotificationPermission, showNotification, playAlert, distanceMetres, TWO_MIN_THRESHOLD_METRES } from '../utils/notify';
 
 const CAMPUS = { lat: 41.5059, lng: -90.5511 };
 const SOCKET_URL = (import.meta.env.VITE_API_URL || 'http://localhost:4000/api').replace('/api', '');
@@ -25,7 +26,10 @@ export const RideTrackingScreen = ({ rideId, onRideComplete }: Props) => {
   const [message, setMessage] = useState('');
   const [messages, setMessages] = useState<any[]>([]);
   const [waitSecs, setWaitSecs] = useState<number | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState('');
   const socketRef = useRef<Socket | null>(null);
+  const twoMinAlertedRef = useRef(false);
 
   useEffect(() => {
     api.get('/rides').then(r => {
@@ -34,6 +38,8 @@ export const RideTrackingScreen = ({ rideId, onRideComplete }: Props) => {
     });
   }, [rideId]);
 
+  useEffect(() => { requestNotificationPermission(); }, []);
+
   useEffect(() => {
     if (!token) return;
     const s = io(SOCKET_URL, { auth: { token } });
@@ -41,10 +47,31 @@ export const RideTrackingScreen = ({ rideId, onRideComplete }: Props) => {
     s.emit('join_ride', rideId);
     s.on('ride_status_update', ({ ride: updated }) => {
       setRide(updated);
+      if (updated.ride_status === 'ON_WAY') {
+        playAlert('soft');
+        showNotification('Driver On the Way', 'Your driver is heading to your pickup location.');
+      }
+      if (updated.ride_status === 'ARRIVED') {
+        playAlert('urgent');
+        showNotification('Driver Arrived!', 'Your driver is here. You have 5 minutes.');
+        setWaitSecs(300);
+      }
       if (['COMPLETED','CANCELLED','NO_SHOW'].includes(updated.ride_status)) setTimeout(onRideComplete, 3000);
-      if (updated.ride_status === 'ARRIVED') setWaitSecs(300);
     });
-    s.on('driver_location', ({ latitude, longitude }) => setDriverPos({ lat: latitude, lng: longitude }));
+    s.on('driver_location', ({ latitude, longitude }) => {
+      setDriverPos({ lat: latitude, lng: longitude });
+      setRide(prev => {
+        if (prev && ['ASSIGNED','ON_WAY'].includes(prev.ride_status) && !twoMinAlertedRef.current) {
+          const dist = distanceMetres(latitude, longitude, Number(prev.pickup_latitude), Number(prev.pickup_longitude));
+          if (dist <= TWO_MIN_THRESHOLD_METRES) {
+            twoMinAlertedRef.current = true;
+            playAlert('soft');
+            showNotification('Driver Almost Here', 'Your driver is about 2 minutes away!');
+          }
+        }
+        return prev;
+      });
+    });
     s.on('new_message', (msg) => setMessages(prev => [...prev, msg]));
     return () => { s.disconnect(); };
   }, [token, rideId]);
@@ -54,9 +81,6 @@ export const RideTrackingScreen = ({ rideId, onRideComplete }: Props) => {
     const t = setInterval(() => setWaitSecs(p => (p !== null && p > 0 ? p - 1 : 0)), 1000);
     return () => clearInterval(t);
   }, [waitSecs !== null]);
-
-  const [cancelling, setCancelling] = useState(false);
-  const [cancelError, setCancelError] = useState('');
 
   const cancelRide = async () => {
     if (!confirm('Are you sure you want to cancel this ride?')) return;
@@ -89,46 +113,74 @@ export const RideTrackingScreen = ({ rideId, onRideComplete }: Props) => {
   const canMessage = ride && ['ASSIGNED','ON_WAY','ARRIVED','STARTED'].includes(ride.ride_status);
   const canCancel  = ride && ['REQUESTED','ASSIGNED'].includes(ride.ride_status);
 
-  if (!ride) return <div className="flex items-center justify-center h-64 text-gray-400">Loading ride…</div>;
+  if (!ride) return <div className="flex items-center justify-center h-64 text-gray-400 text-sm">Loading ride…</div>;
 
   return (
-    <div className="min-h-screen bg-gray-50 pb-8">
-      <MapsShell defaultCenter={driverPos ?? CAMPUS} defaultZoom={15} className="h-48">
+    <div className="min-h-screen bg-gray-50 pb-10">
+      {/* Map */}
+      <MapsShell defaultCenter={driverPos ?? CAMPUS} defaultZoom={15} className="h-56">
         {driverPos && <Marker position={driverPos} title="Driver" />}
-        <Marker
-          position={{ lat: Number(ride.pickup_latitude), lng: Number(ride.pickup_longitude) }}
-          title="Pickup"
-        />
+        <Marker position={{ lat: Number(ride.pickup_latitude),  lng: Number(ride.pickup_longitude)  }} title="Pickup" />
+        <Marker position={{ lat: Number(ride.dropoff_latitude), lng: Number(ride.dropoff_longitude) }} title="Drop-off" />
       </MapsShell>
-      <div className="px-4 -mt-4 relative z-10 space-y-4">
+
+      <div className="max-w-lg mx-auto px-4 -mt-5 relative z-10 space-y-3">
+
+        {/* Status card */}
         <div className="card">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="font-bold text-navy text-lg">{STATUS_LABELS[ride.ride_status] ?? ride.ride_status}</h2>
-            {eta && ride.ride_status === 'REQUESTED' && <span className="text-xs bg-gold text-navy font-bold px-2 py-1 rounded-full">~{eta} min</span>}
+          <div className="flex items-start justify-between mb-4">
+            <div>
+              <p className="text-xs text-gray-400 uppercase tracking-wide font-semibold mb-0.5">Status</p>
+              <h2 className="font-bold text-navy text-lg leading-tight">{STATUS_LABELS[ride.ride_status] ?? ride.ride_status}</h2>
+            </div>
+            {eta && ride.ride_status === 'REQUESTED' && (
+              <span className="text-xs bg-gold text-navy font-bold px-2.5 py-1 rounded-full whitespace-nowrap">~{eta} min</span>
+            )}
           </div>
-          {ride.driver_name && <p className="text-sm text-gray-600 mb-1">🚗 Driver: <span className="font-medium">{ride.driver_name}</span></p>}
-          {ride.pickup_name  && <p className="text-sm text-gray-600 mb-1">📍 Pickup: {ride.pickup_name}</p>}
-          {ride.dropoff_name && <p className="text-sm text-gray-600 mb-3">🏁 Drop-off: {ride.dropoff_name}</p>}
-          <div className="flex items-center gap-1 mb-3">
-            {STATUS_STEPS.slice(0,-1).map((_s, i) => (
-              <div key={i} className={`flex-1 h-1.5 rounded-full transition-colors ${i <= stepIndex - 1 ? 'bg-navy' : 'bg-gray-200'}`} />
+
+          {/* Progress bar */}
+          <div className="flex items-center gap-1 mb-4">
+            {STATUS_STEPS.slice(0, -1).map((_s, i) => (
+              <div key={i} className={`flex-1 h-2 rounded-full transition-all duration-500 ${i < stepIndex ? 'bg-navy' : i === stepIndex ? 'bg-gold' : 'bg-gray-100'}`} />
             ))}
           </div>
-          {waitSecs !== null && ride.ride_status === 'ARRIVED' && (
-            <div className={`text-center py-2 rounded-xl font-semibold text-sm mb-2 ${waitSecs <= 60 ? 'bg-red-100 text-red-700' : waitSecs <= 180 ? 'bg-amber-100 text-amber-700' : 'bg-blue-50 text-blue-700'}`}>
-              ⏱ Driver waiting: {Math.floor(waitSecs / 60)}:{String(waitSecs % 60).padStart(2, '0')} remaining
+
+          {ride.driver_name && (
+            <div className="flex items-center gap-2 mb-3 p-2.5 bg-gray-50 rounded-xl">
+              <div className="w-8 h-8 rounded-full bg-navy flex items-center justify-center text-white text-xs font-bold">
+                {ride.driver_name[0]}
+              </div>
+              <div>
+                <p className="text-xs text-gray-400">Your driver</p>
+                <p className="text-sm font-semibold text-navy">{ride.driver_name}</p>
+              </div>
             </div>
           )}
-          {ride.ride_status === 'COMPLETED' && <p className="text-center text-green-600 font-semibold">✅ Ride complete!</p>}
-          {['CANCELLED','NO_SHOW'].includes(ride.ride_status) && <p className="text-center text-red-500 font-semibold">Ride ended</p>}
+
+          {ride.pickup_name  && <p className="text-sm text-gray-600 mb-1">📍 <span className="font-medium">{ride.pickup_name}</span></p>}
+          {ride.dropoff_name && <p className="text-sm text-gray-600">🏁 <span className="font-medium">{ride.dropoff_name}</span></p>}
+
+          {waitSecs !== null && ride.ride_status === 'ARRIVED' && (
+            <div className={`mt-3 text-center py-2.5 rounded-xl font-semibold text-sm ${waitSecs <= 60 ? 'bg-red-100 text-red-700' : waitSecs <= 180 ? 'bg-amber-100 text-amber-700' : 'bg-blue-50 text-blue-700'}`}>
+              ⏱ Driver waiting: {Math.floor(waitSecs / 60)}:{String(waitSecs % 60).padStart(2, '0')}
+            </div>
+          )}
+          {ride.ride_status === 'COMPLETED' && (
+            <div className="mt-3 text-center py-2.5 rounded-xl bg-green-50 text-green-700 font-semibold text-sm">✅ Ride complete!</div>
+          )}
+          {['CANCELLED','NO_SHOW'].includes(ride.ride_status) && (
+            <div className="mt-3 text-center py-2.5 rounded-xl bg-red-50 text-red-600 font-semibold text-sm">Ride ended</div>
+          )}
         </div>
+
+        {/* Messaging card */}
         {canMessage && (
           <div className="card">
-            <h3 className="text-sm font-semibold text-gray-700 mb-2">Message Driver</h3>
+            <h3 className="text-sm font-semibold text-navy mb-2">Message Driver</h3>
             <div className="space-y-2 max-h-32 overflow-y-auto mb-2">
               {messages.map(m => (
-                <div key={m.log_id} className="text-xs bg-gray-100 rounded-lg px-3 py-1.5">
-                  <span className="font-medium text-navy">{m.actor_role}: </span>{m.message_content}
+                <div key={m.log_id} className="text-xs bg-gray-50 border border-gray-100 rounded-lg px-3 py-1.5">
+                  <span className="font-semibold text-navy">{m.actor_role}: </span>{m.message_content}
                 </div>
               ))}
             </div>
@@ -136,31 +188,34 @@ export const RideTrackingScreen = ({ rideId, onRideComplete }: Props) => {
               <input value={message} onChange={e => setMessage(e.target.value)}
                 onKeyDown={e => e.key === 'Enter' && sendMessage()}
                 placeholder="Type a message…"
-                className="flex-1 border border-gray-200 rounded-xl px-3 py-2 text-sm" />
-              <button onClick={sendMessage} className="bg-navy text-white px-4 py-2 rounded-xl text-sm">Send</button>
+                className="flex-1 border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-navy/20" />
+              <button onClick={sendMessage} className="bg-navy text-white px-4 py-2 rounded-xl text-sm font-medium">Send</button>
             </div>
             <div className="flex flex-wrap gap-2 mt-2">
-              {["Running 1 min late","I'm outside now","Which entrance?"].map(q => (
-                <button key={q} onClick={() => setMessage(q)} className="text-xs border border-gray-200 rounded-full px-3 py-1 text-gray-600 hover:bg-gray-50">{q}</button>
+              {["Running 1 min late", "I'm outside now", "Which entrance?"].map(q => (
+                <button key={q} onClick={() => setMessage(q)} className="text-xs border border-gray-200 rounded-full px-3 py-1 text-gray-500 hover:bg-gray-50 transition-colors">{q}</button>
               ))}
             </div>
           </div>
         )}
-        <div className="space-y-2">
-          {canCancel && (
-            <>
-              {cancelError && <p className="text-red-500 text-xs text-center">{cancelError}</p>}
-              <button
-                onClick={cancelRide}
-                disabled={cancelling}
-                className="btn-secondary text-sm py-2"
-              >
+
+        {/* Actions row */}
+        <div className="flex items-center justify-between gap-3 pt-1">
+          {canCancel ? (
+            <div className="flex-1">
+              {cancelError && <p className="text-red-500 text-xs mb-1">{cancelError}</p>}
+              <button onClick={cancelRide} disabled={cancelling}
+                className="w-full text-sm text-gray-500 border border-gray-200 rounded-xl py-2.5 hover:bg-gray-50 transition-colors disabled:opacity-50">
                 {cancelling ? 'Cancelling…' : 'Cancel Ride'}
               </button>
-            </>
-          )}
-          <button onClick={triggerEmergency} className="btn-danger text-sm py-2">🚨 Emergency</button>
+            </div>
+          ) : <div className="flex-1" />}
+          <button onClick={triggerEmergency}
+            className="flex items-center gap-1.5 bg-red-500 hover:bg-red-600 text-white text-sm font-semibold px-5 py-2.5 rounded-xl transition-colors whitespace-nowrap">
+            🚨 Emergency
+          </button>
         </div>
+
       </div>
     </div>
   );

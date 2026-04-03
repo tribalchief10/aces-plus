@@ -53,6 +53,21 @@ const LoginPage = () => {
 
 const RiderHome = () => {
   const [activeRideId, setActiveRideId] = useState<string | null>(null);
+  const [checking, setChecking] = useState(true);
+
+  useEffect(() => {
+    api.get('/rides')
+      .then(({ data }) => {
+        const active = data.rides.find((r: any) =>
+          !['COMPLETED', 'CANCELLED', 'NO_SHOW'].includes(r.ride_status)
+        );
+        if (active) setActiveRideId(active.ride_id);
+      })
+      .finally(() => setChecking(false));
+  }, []);
+
+  if (checking) return <div className="flex items-center justify-center h-64 text-gray-400">Loading…</div>;
+
   return activeRideId
     ? <RideTrackingScreen rideId={activeRideId} onRideComplete={() => setActiveRideId(null)} />
     : <RideRequestScreen onRideRequested={setActiveRideId} />;
@@ -78,7 +93,6 @@ const App = () => {
               <header className="bg-navy text-white h-12 flex items-center justify-between px-4 shadow-md">
                 <span className="text-gold font-bold">ACES+</span>
                 <div className="flex items-center gap-3">
-                  {user && <span className="text-xs text-white/70">{user.first_name}</span>}
                   <span className="text-xs bg-gold text-navy font-bold px-2 py-0.5 rounded-full">{user?.role}</span>
                   <button onClick={logout} className="text-xs text-white/60 hover:text-white">Sign Out</button>
                 </div>

@@ -7,6 +7,7 @@ export interface User {
   last_name: string;
   role: UserRole;
   is_active: boolean;
+  avatar_url?: string;
   created_at: string;
   updated_at: string;
 }
