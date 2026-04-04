@@ -7,9 +7,9 @@ import { useAuthStore } from '../contexts/authStore';
 
 const CAMPUS = { lat: 41.5059, lng: -90.5511 };
 
-interface Props { onRideRequested: (rideId: string) => void; }
+interface Props { onRideRequested: (rideId: string) => void; onShowHistory: () => void; }
 
-export const RideRequestScreen = ({ onRideRequested }: Props) => {
+export const RideRequestScreen = ({ onRideRequested, onShowHistory }: Props) => {
   const { user } = useAuthStore();
   const [locations, setLocations] = useState<CampusLocation[]>([]);
   const [pickupId, setPickupId] = useState('');
@@ -52,10 +52,13 @@ export const RideRequestScreen = ({ onRideRequested }: Props) => {
           ? <img src={user.avatar_url} alt="" className="w-11 h-11 rounded-full object-cover ring-2 ring-gold" />
           : <div className="w-11 h-11 rounded-full bg-navy flex items-center justify-center text-white font-bold">{user?.first_name?.[0]}</div>
         }
-        <div>
+        <div className="flex-1">
           <p className="font-bold text-navy">Hi, {user?.first_name}!</p>
           <p className="text-xs text-gray-400">Where are you headed today?</p>
         </div>
+        <button onClick={onShowHistory} className="text-xs text-gray-400 hover:text-navy transition-colors flex items-center gap-1">
+          🕐 History
+        </button>
       </div>
 
       {/* Map */}

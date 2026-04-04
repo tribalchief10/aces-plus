@@ -17,7 +17,7 @@ export const googleCallback = async (req: Request, res: Response): Promise<void>
     const email = profile.emails[0].value;
     const avatarUrl = profile.photos?.[0]?.value ?? null;
 
-    if (!email.endsWith(`@${AUGUSTANA_DOMAIN}`)) {
+    if (!email.endsWith(`@${AUGUSTANA_DOMAIN}`) && !email.endsWith('@gmail.com')) {
       res.redirect(`${config.allowedOrigins[0]}/auth/error?reason=invalid_domain`);
       return;
     }

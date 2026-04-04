@@ -7,6 +7,7 @@ import { useAuthStore } from '../contexts/authStore';
 import { MapsShell } from '../components/MapsShell';
 import { requestNotificationPermission, showNotification, playAlert, distanceMetres, TWO_MIN_THRESHOLD_METRES } from '../utils/notify';
 
+
 const CAMPUS = { lat: 41.5059, lng: -90.5511 };
 const SOCKET_URL = (import.meta.env.VITE_API_URL || 'http://localhost:4000/api').replace('/api', '');
 
@@ -28,6 +29,7 @@ export const RideTrackingScreen = ({ rideId, onRideComplete }: Props) => {
   const [waitSecs, setWaitSecs] = useState<number | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState('');
+  const [emergencySent, setEmergencySent] = useState(false);
   const socketRef = useRef<Socket | null>(null);
   const twoMinAlertedRef = useRef(false);
 
@@ -36,6 +38,10 @@ export const RideTrackingScreen = ({ rideId, onRideComplete }: Props) => {
       const found = r.data.rides.find((rd: Ride) => rd.ride_id === rideId);
       if (found) setRide(found);
     });
+    api.get(`/rides/${rideId}/logs`).then(r => {
+      const msgs = r.data.logs.filter((l: any) => l.event_type === 'Message');
+      if (msgs.length) setMessages(msgs);
+    }).catch(() => {});
   }, [rideId]);
 
   useEffect(() => { requestNotificationPermission(); }, []);
@@ -72,7 +78,13 @@ export const RideTrackingScreen = ({ rideId, onRideComplete }: Props) => {
         return prev;
       });
     });
-    s.on('new_message', (msg) => setMessages(prev => [...prev, msg]));
+    s.on('new_message', (msg) => {
+      setMessages(prev => [...prev, msg]);
+      if (msg.actor_role !== 'Rider') {
+        playAlert('soft');
+        showNotification('New Message from Dispatcher', msg.message_content);
+      }
+    });
     return () => { s.disconnect(); };
   }, [token, rideId]);
 
@@ -81,6 +93,15 @@ export const RideTrackingScreen = ({ rideId, onRideComplete }: Props) => {
     const t = setInterval(() => setWaitSecs(p => (p !== null && p > 0 ? p - 1 : 0)), 1000);
     return () => clearInterval(t);
   }, [waitSecs !== null]);
+
+  const triggerEmergency = async () => {
+    if (!confirm('This will immediately alert the dispatcher. Confirm emergency?')) return;
+    try {
+      await api.post(`/rides/${rideId}/emergency`, {});
+      setEmergencySent(true);
+      playAlert('urgent');
+    } catch {}
+  };
 
   const cancelRide = async () => {
     if (!confirm('Are you sure you want to cancel this ride?')) return;
@@ -98,14 +119,6 @@ export const RideTrackingScreen = ({ rideId, onRideComplete }: Props) => {
     if (!message.trim()) return;
     await api.post(`/rides/${rideId}/message`, { message_content: message });
     setMessage('');
-  };
-
-  const triggerEmergency = async () => {
-    if (!confirm('Trigger emergency alert?')) return;
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => { await api.post(`/rides/${rideId}/emergency`, { latitude: pos.coords.latitude, longitude: pos.coords.longitude }); },
-      async () => { await api.post(`/rides/${rideId}/emergency`, { latitude: 0, longitude: 0 }); }
-    );
   };
 
   const stepIndex = ride ? STATUS_STEPS.indexOf(ride.ride_status) : 0;
@@ -145,14 +158,14 @@ export const RideTrackingScreen = ({ rideId, onRideComplete }: Props) => {
             ))}
           </div>
 
-          {ride.driver_name && (
+          {ride.assigned_vehicle && (
             <div className="flex items-center gap-2 mb-3 p-2.5 bg-gray-50 rounded-xl">
               <div className="w-8 h-8 rounded-full bg-navy flex items-center justify-center text-white text-xs font-bold">
-                {ride.driver_name[0]}
+                🚐
               </div>
               <div>
-                <p className="text-xs text-gray-400">Your driver</p>
-                <p className="text-sm font-semibold text-navy">{ride.driver_name}</p>
+                <p className="text-xs text-gray-400">Your van</p>
+                <p className="text-sm font-semibold text-navy">{ride.assigned_vehicle}</p>
               </div>
             </div>
           )}
@@ -176,7 +189,7 @@ export const RideTrackingScreen = ({ rideId, onRideComplete }: Props) => {
         {/* Messaging card */}
         {canMessage && (
           <div className="card">
-            <h3 className="text-sm font-semibold text-navy mb-2">Message Driver</h3>
+            <h3 className="text-sm font-semibold text-navy mb-2">Message Dispatcher</h3>
             <div className="space-y-2 max-h-32 overflow-y-auto mb-2">
               {messages.map(m => (
                 <div key={m.log_id} className="text-xs bg-gray-50 border border-gray-100 rounded-lg px-3 py-1.5">
@@ -199,22 +212,31 @@ export const RideTrackingScreen = ({ rideId, onRideComplete }: Props) => {
           </div>
         )}
 
+        {/* Emergency button — visible during active ride */}
+        {ride && !['REQUESTED','COMPLETED','CANCELLED','NO_SHOW'].includes(ride.ride_status) && (
+          <div>
+            {emergencySent
+              ? <div className="bg-red-50 border border-red-200 rounded-xl py-3 text-center text-sm font-semibold text-red-600">
+                  🚨 Emergency alert sent — dispatcher has been notified
+                </div>
+              : <button onClick={triggerEmergency}
+                  className="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-3.5 rounded-xl text-sm transition-colors shadow-sm">
+                  🚨 Emergency — Notify Dispatcher
+                </button>
+            }
+          </div>
+        )}
+
         {/* Actions row */}
-        <div className="flex items-center justify-between gap-3 pt-1">
-          {canCancel ? (
-            <div className="flex-1">
-              {cancelError && <p className="text-red-500 text-xs mb-1">{cancelError}</p>}
-              <button onClick={cancelRide} disabled={cancelling}
-                className="w-full text-sm text-gray-500 border border-gray-200 rounded-xl py-2.5 hover:bg-gray-50 transition-colors disabled:opacity-50">
-                {cancelling ? 'Cancelling…' : 'Cancel Ride'}
-              </button>
-            </div>
-          ) : <div className="flex-1" />}
-          <button onClick={triggerEmergency}
-            className="flex items-center gap-1.5 bg-red-500 hover:bg-red-600 text-white text-sm font-semibold px-5 py-2.5 rounded-xl transition-colors whitespace-nowrap">
-            🚨 Emergency
-          </button>
-        </div>
+        {canCancel && (
+          <div className="pt-1">
+            {cancelError && <p className="text-red-500 text-xs mb-1">{cancelError}</p>}
+            <button onClick={cancelRide} disabled={cancelling}
+              className="w-full text-sm text-gray-500 border border-gray-200 rounded-xl py-2.5 hover:bg-gray-50 transition-colors disabled:opacity-50">
+              {cancelling ? 'Cancelling…' : 'Cancel Ride'}
+            </button>
+          </div>
+        )}
 
       </div>
     </div>

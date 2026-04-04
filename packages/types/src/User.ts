@@ -1,4 +1,4 @@
-export type UserRole = 'Rider' | 'Driver' | 'Dispatcher' | 'Admin' | 'MasterAdmin';
+export type UserRole = 'Rider' | 'Dispatcher' | 'Admin' | 'MasterAdmin';
 
 export interface User {
   user_id: string;

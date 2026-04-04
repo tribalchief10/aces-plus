@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useAuthStore } from './contexts/authStore';
 import { RideRequestScreen } from './screens/RideRequestScreen';
 import { RideTrackingScreen } from './screens/RideTrackingScreen';
-import { DriverScreen } from './screens/DriverScreen';
+import { RideHistoryScreen } from './screens/RideHistoryScreen';
 import api from './services/api';
 
 const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:4000/api').replace('/api', '');
@@ -21,7 +21,7 @@ const LoginPage = () => {
       .catch(() => {});
   }, [params]);
 
-  useEffect(() => { if (token) navigate('/'); }, [token]);
+  useEffect(() => { if (token && !params.get('token')) navigate('/'); }, [token]);
 
   return (
     <div className="min-h-screen bg-navy flex items-center justify-center p-5">
@@ -53,6 +53,7 @@ const LoginPage = () => {
 
 const RiderHome = () => {
   const [activeRideId, setActiveRideId] = useState<string | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
   const [checking, setChecking] = useState(true);
 
   useEffect(() => {
@@ -67,10 +68,10 @@ const RiderHome = () => {
   }, []);
 
   if (checking) return <div className="flex items-center justify-center h-64 text-gray-400">Loading…</div>;
-
+  if (showHistory) return <RideHistoryScreen onBack={() => setShowHistory(false)} />;
   return activeRideId
     ? <RideTrackingScreen rideId={activeRideId} onRideComplete={() => setActiveRideId(null)} />
-    : <RideRequestScreen onRideRequested={setActiveRideId} />;
+    : <RideRequestScreen onRideRequested={setActiveRideId} onShowHistory={() => setShowHistory(true)} />;
 };
 
 const ProtectedRoute = ({ children }: { children: JSX.Element }) => {
@@ -97,7 +98,7 @@ const App = () => {
                   <button onClick={logout} className="text-xs text-white/60 hover:text-white">Sign Out</button>
                 </div>
               </header>
-              {user?.role === 'Driver' ? <DriverScreen /> : <RiderHome />}
+              <RiderHome />
             </>
           </ProtectedRoute>
         } />

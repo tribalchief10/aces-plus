@@ -9,7 +9,8 @@ export const getDrivers = async (_req: Request, res: Response): Promise<void> =>
     const { rows } = await pool.query(
       `SELECT d.*, u.first_name, u.last_name, u.email
        FROM drivers d JOIN users u ON u.user_id = d.driver_id
-       WHERE u.is_active = TRUE ORDER BY u.first_name`
+       WHERE u.is_active = TRUE AND u.role NOT IN ('Rider','Dispatcher','Admin','MasterAdmin')
+       ORDER BY u.first_name`
     );
     res.json({ drivers: rows });
   } catch (err) {

@@ -3,7 +3,7 @@
 ## Project Description
 ACES+ is a modern, real-time transportation management platform designed to replace and improve the current Augustana College Express Service (ACES). The system aims to eliminate inefficiencies caused by manual dispatching, lack of communication, and unpredictable wait times by introducing live tracking, automated workflows, and structured user roles.
 
-The platform connects riders, drivers, dispatchers, and administrators in a single system, enabling seamless ride requests, real-time updates, and improved operational control. ACES+ focuses on making campus transportation more predictable, transparent, efficient, and safe.
+The platform connects riders, dispatchers, and administrators in a single system, enabling seamless ride requests, real-time updates, and improved operational control. Drivers are coordinated externally by dispatchers via walkie-talkie — no driver-facing application exists in the system. ACES+ focuses on making campus transportation more predictable, transparent, efficient, and safe.
 
 Problem Statement
 
@@ -27,7 +27,7 @@ ACES+ introduces a centralized application with real-time capabilities:
 
 Map-based ride requests using Google Maps API
 Automated ETA suggestions based on live data
-Structured role-based system (Rider, Driver, Dispatcher, Admin)
+Structured role-based system (Rider, Dispatcher, Admin, MasterAdmin)
 Live ride status tracking and push notifications
 In-app communication between users
 Dispatcher dashboard with system-wide visibility
@@ -37,9 +37,9 @@ Core Features
 Login restricted to Augustana College email accounts
 Role-based access:
 Rider (default for all students)
-Driver (assigned by Admin)
-Dispatcher
-Master Admin (e.g., Public Safety)
+Dispatcher (central system operator)
+Admin (ACES student directors)
+MasterAdmin (Chief — full system access)
 2. Rider Experience
 Select pickup and drop-off locations:
 Predefined campus locations (residence halls, academic buildings)
@@ -55,19 +55,7 @@ Completed
 Receive push notifications for all ride updates
 Limited messaging with driver/dispatcher during active rides
 Cancel ride with defined rules
-3. Driver Interface
-View and accept assigned rides
-Access navigation via Google Maps integration
-One-tap status updates:
-On the way
-Arrived
-Ride started
-Ride completed
-Receive notifications for new assignments
-Safety-focused UI:
-Minimal interaction required
-Reminder: “Do not use your phone while driving”
-4. Dispatcher Dashboard (Core System)
+3. Dispatcher Dashboard (Core System)
 Real-time view of:
 Incoming ride requests
 Active rides
@@ -89,9 +77,6 @@ Riders:
 Ride request confirmed
 Driver assigned
 Driver arrival updates
-Drivers:
-New ride assignments
-Updates from dispatcher
 Dispatchers:
 Unassigned ride alerts
 Delays or issues
@@ -105,10 +90,8 @@ Limited to active rides
 Option for preset quick messages
 All communications logged for safety and accountability
 9. Safety & Accountability
-Driver shift check-in/check-out system
 Ride history and audit logs
-Emergency reporting feature
-Driver identification visible to riders (name/vehicle)
+Driver identification visible to riders (name/vehicle — provided by dispatcher)
 Admin monitoring of all system activity
 10. Analytics & Reporting
 Total rides per day/week
@@ -197,10 +180,10 @@ ACES+ will deploy a centralized, map-based application utilizing Google Maps API
 	- All users must authenticate using their official Augustana College email accounts via OAuth integration.
 
 3.2. Defined Roles and Permissions
-	- Rider (Default for all students): Request rides, track status, communicate during active rides.
-	- Driver (Admin assigned): Receive assignments, update ride status, view navigation.
-	- Dispatcher (Admin assigned): View incoming requests, manually assign rides, manage active rides, handle communications.
-	- Master Admin (e.g., Public Safety): Full system configuration, user management, monitoring, analytics access, emergency resolution.
+	- Rider (Default for all students): Request rides, track status, communicate with dispatcher during active rides.
+	- Dispatcher: Central system operator — receives ride requests, assigns drivers (via walkie-talkie), manages active rides, communicates with riders.
+	- Admin (ACES student directors): User and location management, analytics access.
+	- MasterAdmin (Chief): Full system configuration, user management, monitoring, analytics access.
 
 4. CORE FEATURES AND REQUIREMENTS (MVP)
 
@@ -218,17 +201,7 @@ ACES+ will deploy a centralized, map-based application utilizing Google Maps API
 	- R2.7: Riders must see the assigned driver's name and vehicle identification.
 	- R2.8: Riders must be able to cancel rides only while the ride status is \"Request Received\" or \"Driver Assigned.\"
 
-4.3. Driver Interface
-	- R3.1: Drivers must see pending ride notifications requiring action (acceptance).
-	- R3.2: Drivers must accept/reject ride assignments offered by the Dispatcher.
-	- R3.3: Upon acceptance, the Driver UI must clearly display the route and navigation integration (Google Maps Directions API).
-	- R3.4: Driver workflow must be strictly sequential via one-tap status changes: On the Way → Arrived → Ride Started → Completed/No-Show.
-	- R3.5: When the driver marks \"Arrived,\" a 5-minute mandatory wait timer must automatically commence.
-	- R3.6: Riders must receive push notifications at the 3-minute and 1-minute remaining marks of the driver wait timer.
-	- R3.7: Drivers must have the option to mark a ride as \"No-Show\" after the timer expires.
-	- R3.8: The interface must prioritize safety by minimizing required interaction during driving.
-
-4.4. Dispatcher Dashboard (Control Center)
+4.3. Dispatcher Dashboard (Control Center)
 	- R4.1: The dashboard must provide a real-time map visualization showing all active drivers (current location) and unassigned/active rides.
 	- R4.2: Incoming ride requests must be clearly prioritized and highlighted.
 	- R4.3: For any unassigned ride, the system must suggest the nearest available driver based on current location (Simple Recommendation Engine).
@@ -237,12 +210,12 @@ ACES+ will deploy a centralized, map-based application utilizing Google Maps API
 	- R4.6: Dispatchers must be able to manage cancellations and log \"No-Show\" outcomes if required to confirm a driver's action.
 
 4.5. Admin Controls
-	- R5.1: Master Admin must be able to approve newly registered Drivers and Dispatchers.
+	- R5.1: Master Admin must be able to approve newly registered Dispatchers and promote users to Admin roles.
 	- R5.2: Master Admin must be able to configure and edit the static list of campus Pickup/Drop-off POIs (initial data entry).
 	- R5.3: Admin must have access to view comprehensive ride logs (see Section 6).
 
 4.6. Notifications System
-	- R6.1: All critical state changes (Assignment, Arrival, Start, Completion, Emergency) must trigger a push notification to relevant parties within 1-3 seconds (realtime\_performance\_metrics).
+	- R6.1: All critical state changes (Assignment, Arrival, Start, Completion) must trigger a browser notification and audio alert to relevant parties in real time.
 
 4.7. Communication System
 	- R7.1: In-app messaging must be available only once a ride is in the \"Driver Assigned\" status or later.

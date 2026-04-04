@@ -10,13 +10,13 @@ push notifications, and a centralized dispatcher dashboard.
 | Layer | Tech |
 |---|---|
 | Frontend (Dispatcher/Admin) | React 18 + Vite + Tailwind CSS |
-| Frontend (Rider/Driver) | React 18 + Vite + Tailwind CSS |
+| Frontend (Rider) | React 18 + Vite + Tailwind CSS |
 | Backend | Node.js + Express + TypeScript |
-| Database | PostgreSQL |
+| Database | PostgreSQL (Supabase) |
 | Real-Time | Socket.io |
 | Auth | Google OAuth 2.0 + JWT |
 | Maps | Google Maps API |
-| Notifications | Firebase Cloud Messaging |
+| Notifications | Browser Notifications API + Web Audio API |
 
 ---
 
@@ -24,86 +24,101 @@ push notifications, and a centralized dispatcher dashboard.
 
 ### 1. Prerequisites
 - Node.js v20+
-- PostgreSQL v15+
+- PostgreSQL v15+ (or a Supabase project)
 - A Google Cloud project (for Maps + OAuth)
 
 ### 2. Install dependencies
 ```bash
-cd ~/Downloads/Developer/ACES+
 npm install
 ```
 
 ### 3. Set up environment variables
-Edit the root `.env.local` — fill in your values:
+Edit the root `.env.local`:
 ```
-DATABASE_URL=postgresql://postgres:yourpassword@localhost:5432/acesplus
+DATABASE_URL=postgresql://...
 JWT_SECRET=any_long_random_string
 GOOGLE_CLIENT_ID=from_google_cloud_console
 GOOGLE_CLIENT_SECRET=from_google_cloud_console
 GOOGLE_MAPS_API_KEY=from_google_cloud_console
-```
-Also update both frontend `.env.local` files with your Maps key.
-
-### 4. Create the database
-```bash
-psql -U postgres -c "CREATE DATABASE acesplus;"
+VITE_GOOGLE_MAPS_API_KEY=from_google_cloud_console
 ```
 
-### 5. Seed campus locations
+### 4. Seed the database
 ```bash
-npm run db:seed --workspace=packages/api
+npm run db:seed
 ```
 
-### 6. Run everything
+### 5. Run everything
 ```bash
-# API + Dispatcher Dashboard
 npm run dev
-
-# Rider/Driver app (separate terminal)
-npm run dev:rider
 ```
 
 - API: http://localhost:4000
 - Dispatcher Dashboard: http://localhost:3000
-- Rider/Driver App: http://localhost:3001
+- Rider App: http://localhost:3001
 
 ---
 
 ## User Roles
-| Role | How to get it |
-|---|---|
-| Rider | Default for all @augustana.edu logins |
-| Driver | Admin promotes via Admin Panel |
-| Dispatcher | Admin promotes via Admin Panel |
-| Admin / MasterAdmin | Set directly in DB |
+| Role | Description | How to assign |
+|---|---|---|
+| Rider | Default for all @augustana.edu logins | Automatic |
+| Dispatcher | Central system operator — manages ride queue, assigns drivers | Admin promotes via Admin Panel |
+| Admin | ACES student directors — user/location management | Set in DB |
+| MasterAdmin | Chief — full system access | Set in DB |
 
 ### Promote a user via SQL:
 ```sql
-UPDATE users SET role = 'Driver' WHERE email = 'student@augustana.edu';
-INSERT INTO drivers (driver_id) SELECT user_id FROM users WHERE email = 'student@augustana.edu' ON CONFLICT DO NOTHING;
+UPDATE users SET role = 'Dispatcher' WHERE email = 'student@augustana.edu';
 ```
+
+---
+
+## System Architecture
+
+### Communication Flow
+```
+Rider  ←→  Dispatcher (in-app messaging)
+Dispatcher  ←→  Driver (walkie-talkie, outside system)
+```
+
+Drivers are **not part of the digital system**. The dispatcher receives ride requests, approves and prioritizes them, and coordinates with drivers externally via walkie-talkie.
+
+### Roles in Detail
+- **Rider** — requests rides, tracks status, messages dispatcher, cancels rides
+- **Dispatcher** — central operator; sees ride queue, assigns drivers, manages active rides, communicates with riders
+- **Admin** — manages users and campus locations, views analytics
+- **MasterAdmin** — full access including all admin functions
 
 ---
 
 ## Google Cloud Setup
 1. Create a project at console.cloud.google.com
-2. Enable: Maps JavaScript API, Geocoding API, Directions API
+2. Enable: Maps JavaScript API
 3. Create OAuth 2.0 credentials:
    - Authorized redirect URI: `http://localhost:4000/api/auth/google/callback`
-4. Create an API Key (restrict to Maps APIs)
+4. Create an API Key (restrict to Maps JavaScript API)
+5. Add allowed referrers: `http://localhost:3000/*` and `http://localhost:3001/*`
 
 ---
 
 ## Project Structure
 ```
 aces-plus/
-├── .env.local                  ← Fill in your API keys here
+├── .env.local                        ← API keys and config
 ├── packages/
-│   ├── api/                    ← Express backend
+│   ├── api/                          ← Express backend
+│   │   └── src/
+│   │       ├── controllers/          ← rides, drivers, admin, auth
+│   │       ├── db/                   ← migrate + seed
+│   │       ├── middleware/           ← auth
+│   │       ├── routes/               ← all API routes
+│   │       ├── services/             ← ETA, notifications, logger
+│   │       └── sockets/              ← Socket.io setup
 │   ├── apps/
-│   │   ├── dispatcher-dashboard/   ← React web app (port 3000)
-│   │   └── rider-driver-app/       ← React web app (port 3001)
-│   └── types/                  ← Shared TypeScript types
+│   │   ├── dispatcher-dashboard/     ← React web app (port 3000)
+│   │   └── rider-driver-app/         ← React web app (port 3001)
+│   └── types/                        ← Shared TypeScript types
 ```
 
 ---

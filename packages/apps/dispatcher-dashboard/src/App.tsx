@@ -8,7 +8,10 @@ import { AdminPanel } from './pages/AdminPanel';
 const ProtectedRoute = ({ children, roles }: { children: JSX.Element; roles?: string[] }) => {
   const { token, user } = useAuthStore();
   if (!token) return <Navigate to="/login" replace />;
-  if (roles && user && !roles.includes(user.role)) return <Navigate to="/dispatcher" replace />;
+  if (roles && user && !roles.includes(user.role)) {
+    if (user.role === 'Rider') return <Navigate to="/no-access" replace />;
+    return <Navigate to="/admin" replace />;
+  }
   return children;
 };
 
@@ -30,7 +33,22 @@ const App = () => {
             <AdminPanel />
           </ProtectedRoute>
         } />
-        <Route path="/" element={<Navigate to={token ? '/dispatcher' : '/login'} replace />} />
+        <Route path="/no-access" element={
+          <div className="min-h-screen bg-navy flex items-center justify-center p-6">
+            <div className="bg-white rounded-2xl p-8 max-w-sm w-full text-center shadow-2xl">
+              <div className="w-14 h-14 rounded-full bg-gold/20 flex items-center justify-center mx-auto mb-4">
+                <span className="text-2xl">🚐</span>
+              </div>
+              <h1 className="text-xl font-bold text-navy mb-2">Wrong App</h1>
+              <p className="text-gray-500 text-sm mb-6">This is the dispatcher portal. Riders should use the <strong>ACES+ Rider App</strong> instead.</p>
+              <button onClick={() => { useAuthStore.getState().logout(); window.location.href = '/login'; }}
+                className="text-sm text-gray-400 hover:text-navy transition-colors">
+                Sign out
+              </button>
+            </div>
+          </div>
+        } />
+        <Route path="/" element={<Navigate to={token ? (useAuthStore.getState().user?.role === 'MasterAdmin' ? '/admin' : '/dispatcher') : '/login'} replace />} />
       </Routes>
     </BrowserRouter>
   );

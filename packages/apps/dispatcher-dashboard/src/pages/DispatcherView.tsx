@@ -15,10 +15,10 @@ export const DispatcherView = () => {
   const [rides, setRides] = useState<Ride[]>([]);
   const [drivers, setDrivers] = useState<Driver[]>([]);
   const [driverLocs, setDriverLocs] = useState<Record<string, { lat: number; lng: number }>>({});
-  const [suggestions, setSuggestions] = useState<Record<string, string>>({});
-  const [emergencies, setEmergencies] = useState<Set<string>>(new Set());
   const [isAssigning, setIsAssigning] = useState(false);
   const [activeTab, setActiveTab] = useState<'queue' | 'active'>('queue');
+  const [rideMessages, setRideMessages] = useState<Record<string, any[]>>({});
+  const [emergencies, setEmergencies] = useState<any[]>([]);
 
   const fetchData = useCallback(async () => {
     try {
@@ -33,23 +33,80 @@ export const DispatcherView = () => {
   useEffect(() => {
     if (!token) return;
     const s = io(SOCKET_URL, { auth: { token } });
-    s.on('new_ride_request', ({ ride, suggested_driver_id }) => {
+    s.emit('join_dispatchers');
+    s.on('new_ride_request', ({ ride }) => {
       setRides(prev => [ride, ...prev.filter(r => r.ride_id !== ride.ride_id)]);
-      if (suggested_driver_id) setSuggestions(prev => ({ ...prev, [ride.ride_id]: suggested_driver_id }));
     });
     s.on('ride_updated', ({ ride }) => setRides(prev => prev.map(r => r.ride_id === ride.ride_id ? ride : r)));
     s.on('driver_location', ({ driver_id, latitude, longitude }) =>
       setDriverLocs(prev => ({ ...prev, [driver_id]: { lat: latitude, lng: longitude } }))
     );
+    s.on('emergency_alert', (payload) => {
+      setEmergencies(prev => [...prev, payload]);
+      // Play urgent sound
+      try {
+        const ctx = new AudioContext();
+        for (let i = 0; i < 3; i++) {
+          const o = ctx.createOscillator();
+          const g = ctx.createGain();
+          o.connect(g); g.connect(ctx.destination);
+          o.frequency.value = 880;
+          g.gain.setValueAtTime(0.6, ctx.currentTime + i * 0.4);
+          g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.4 + 0.3);
+          o.start(ctx.currentTime + i * 0.4);
+          o.stop(ctx.currentTime + i * 0.4 + 0.3);
+        }
+      } catch {}
+      if ('Notification' in window && Notification.permission === 'granted') {
+        new Notification('🚨 EMERGENCY', { body: `${payload.rider_name} needs immediate help!`, requireInteraction: true });
+      }
+    });
+    s.on('new_message', (msg) => {
+      setRideMessages(prev => ({
+        ...prev,
+        [msg.ride_id]: [...(prev[msg.ride_id] ?? []), msg],
+      }));
+    });
     s.on('driver_status_update', fetchData);
-    s.on('emergency_alert', ({ ride_id }) => setEmergencies(prev => new Set([...prev, ride_id])));
     return () => { s.disconnect(); };
   }, [token, fetchData]);
 
-  const handleAssign = async (rideId: string, driverId: string) => {
+  // Load existing messages for active rides
+  useEffect(() => {
+    const activeRides = rides.filter(r => ['ASSIGNED','ON_WAY','ARRIVED','STARTED'].includes(r.ride_status));
+    activeRides.forEach(r => {
+      if (!rideMessages[r.ride_id]) {
+        api.get(`/rides/${r.ride_id}/logs`)
+          .then(({ data }) => {
+            const msgs = data.logs.filter((l: any) => l.event_type === 'Message');
+            if (msgs.length > 0) {
+              setRideMessages(prev => ({ ...prev, [r.ride_id]: msgs }));
+            }
+          })
+          .catch(() => {});
+      }
+    });
+  }, [rides]);
+
+  const handleAssign = async (rideId: string, vehicle: string) => {
     setIsAssigning(true);
-    try { await api.patch(`/rides/${rideId}/assign`, { driver_id: driverId }); await fetchData(); }
+    try { await api.patch(`/rides/${rideId}/assign`, { vehicle }); await fetchData(); }
     finally { setIsAssigning(false); }
+  };
+
+  const handleStatusUpdate = async (rideId: string, status: string) => {
+    try { await api.patch(`/rides/${rideId}/status`, { status }); await fetchData(); }
+    catch {}
+  };
+
+  const handleSendMessage = async (rideId: string, message: string) => {
+    try {
+      const { data } = await api.post(`/rides/${rideId}/message`, { message_content: message });
+      setRideMessages(prev => ({
+        ...prev,
+        [rideId]: [...(prev[rideId] ?? []), data.message],
+      }));
+    } catch {}
   };
 
   const queueRides  = rides.filter(r => r.ride_status === 'REQUESTED');
@@ -57,7 +114,15 @@ export const DispatcherView = () => {
   const shownRides  = activeTab === 'queue' ? queueRides : activeRides;
 
   return (
-    <div className="flex h-[calc(100vh-56px)]">
+    <div className="flex flex-col h-[calc(100vh-56px)]">
+      {emergencies.map((e, i) => (
+        <div key={i} className="bg-red-600 text-white px-4 py-2.5 flex items-center justify-between text-sm font-semibold z-50 animate-pulse">
+          <span>🚨 EMERGENCY — {e.rider_name} needs immediate help! {e.assigned_vehicle ? `(${e.assigned_vehicle})` : ''}</span>
+          <button onClick={() => setEmergencies(prev => prev.filter((_, j) => j !== i))}
+            className="text-white/80 hover:text-white ml-4 font-bold text-lg leading-none">✕</button>
+        </div>
+      ))}
+    <div className="flex flex-1 min-h-0">
       <aside className="w-80 bg-gray-50 border-r border-gray-200 flex flex-col overflow-hidden">
         <div className="p-3 border-b border-gray-200 flex gap-1">
           <button onClick={() => setActiveTab('queue')}
@@ -70,11 +135,11 @@ export const DispatcherView = () => {
           </button>
         </div>
         <div className="px-3 py-2 border-b border-gray-200 bg-white">
-          <p className="text-xs font-semibold text-gray-500 mb-1.5">ON SHIFT</p>
+          <p className="text-xs font-semibold text-gray-500 mb-1.5">DRIVERS</p>
           <div className="flex flex-wrap gap-1.5">
-            {drivers.filter(d => d.is_on_shift).length === 0
-              ? <p className="text-xs text-gray-400">No drivers on shift</p>
-              : drivers.filter(d => d.is_on_shift).map(d => (
+            {drivers.length === 0
+              ? <p className="text-xs text-gray-400">No drivers configured</p>
+              : drivers.map(d => (
                 <span key={d.driver_id} className={`text-xs px-2 py-0.5 rounded-full font-medium ${d.current_ride_id ? 'bg-amber-100 text-amber-700' : 'bg-green-100 text-green-700'}`}>
                   {d.first_name} {d.current_ride_id ? '(busy)' : '(free)'}
                 </span>
@@ -86,10 +151,12 @@ export const DispatcherView = () => {
           {shownRides.length === 0
             ? <p className="text-center text-gray-400 text-sm mt-8">{activeTab === 'queue' ? 'No pending requests' : 'No active rides'}</p>
             : shownRides.map(r => (
-              <RideCard key={r.ride_id} ride={r} drivers={drivers}
-                suggestedDriverId={suggestions[r.ride_id]}
-                onAssign={handleAssign} isAssigning={isAssigning}
-                isEmergency={emergencies.has(r.ride_id)} />
+              <RideCard key={r.ride_id} ride={r}
+                onAssign={handleAssign}
+                onStatusUpdate={handleStatusUpdate}
+                onSendMessage={handleSendMessage}
+                messages={rideMessages[r.ride_id] ?? []}
+                isAssigning={isAssigning} />
             ))
           }
         </div>
@@ -105,18 +172,17 @@ export const DispatcherView = () => {
               <Marker
                 key={r.ride_id}
                 position={{ lat: Number(r.pickup_latitude), lng: Number(r.pickup_longitude) }}
-                title={emergencies.has(r.ride_id) ? 'Emergency pickup' : 'Pickup'}
+                title="Pickup"
               />
             ))}
           </MapsShell>
         </div>
         <div className="pointer-events-none absolute bottom-4 right-4 z-20 bg-white rounded-xl shadow-lg p-3 text-xs space-y-1.5">
           <p className="font-semibold text-gray-700 mb-1">Legend</p>
-          <div className="flex items-center gap-2"><span>🚗</span><span>Driver (live)</span></div>
           <div className="flex items-center gap-2"><span className="w-3 h-3 rounded-full bg-yellow-400 inline-block" /><span>Pickup</span></div>
-          <div className="flex items-center gap-2"><span className="w-3 h-3 rounded-full bg-red-500 inline-block" /><span>Emergency</span></div>
         </div>
       </main>
+    </div>
     </div>
   );
 };

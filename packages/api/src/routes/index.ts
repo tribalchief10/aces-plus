@@ -3,8 +3,8 @@ import passport from 'passport';
 import { Strategy as GoogleStrategy } from 'passport-google-oauth20';
 import { config } from '../config';
 import { googleCallback, getMe, updateFcmToken } from '../controllers/authController';
-import { getRides, createRide, assignRide, updateRideStatus, sendMessage, triggerEmergency, getRideLogs } from '../controllers/ridesController';
-import { getDrivers, shiftCheckIn, shiftCheckOut, updateLocation } from '../controllers/driversController';
+import { getRides, createRide, assignRide, updateRideStatus, sendMessage, getRideLogs, triggerEmergency } from '../controllers/ridesController';
+import { getDrivers } from '../controllers/driversController';
 import { getUsers, updateUserRole, toggleUserStatus, getLocations, createLocation, updateCampusLocation, getAnalytics, exportRidesCsv } from '../controllers/adminController';
 import { authenticate, requireRole } from '../middleware/auth';
 
@@ -16,7 +16,7 @@ passport.use(new GoogleStrategy(
 const router = Router();
 
 // Auth
-router.get('/auth/google', passport.authenticate('google', { scope: ['profile', 'email'] }));
+router.get('/auth/google', passport.authenticate('google', { scope: ['profile', 'email'], prompt: 'select_account' }));
 router.get('/auth/google/callback', passport.authenticate('google', { session: false }), googleCallback);
 router.get('/auth/me', authenticate, getMe);
 router.patch('/auth/fcm-token', authenticate, updateFcmToken);
@@ -27,14 +27,11 @@ router.post('/rides', authenticate, requireRole('Rider'), createRide);
 router.patch('/rides/:id/assign', authenticate, requireRole('Dispatcher', 'Admin', 'MasterAdmin'), assignRide);
 router.patch('/rides/:id/status', authenticate, updateRideStatus);
 router.post('/rides/:id/message', authenticate, sendMessage);
-router.post('/rides/:id/emergency', authenticate, triggerEmergency);
-router.get('/rides/:id/logs', authenticate, requireRole('Dispatcher', 'Admin', 'MasterAdmin'), getRideLogs);
+router.post('/rides/:id/emergency', authenticate, requireRole('Rider'), triggerEmergency);
+router.get('/rides/:id/logs', authenticate, getRideLogs);
 
-// Drivers
+// Drivers (read-only for dispatcher assignment)
 router.get('/drivers', authenticate, requireRole('Dispatcher', 'Admin', 'MasterAdmin'), getDrivers);
-router.post('/drivers/shift/checkin', authenticate, requireRole('Driver'), shiftCheckIn);
-router.post('/drivers/shift/checkout', authenticate, requireRole('Driver'), shiftCheckOut);
-router.patch('/drivers/location', authenticate, requireRole('Driver'), updateLocation);
 
 // Admin
 router.get('/admin/users', authenticate, requireRole('Admin', 'MasterAdmin'), getUsers);

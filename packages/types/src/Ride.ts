@@ -33,6 +33,7 @@ export interface Ride {
   outcome_by: string | null;
   cancellation_reason: string | null;
   is_emergency_active?: boolean;
+  assigned_vehicle?: string | null;
   rider_name?: string;
   driver_name?: string;
   pickup_name?: string;

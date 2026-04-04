@@ -22,6 +22,7 @@ export const migrate = async (): Promise<void> => {
       )`);
 
     await client.query(`ALTER TABLE IF EXISTS users ADD COLUMN IF NOT EXISTS avatar_url TEXT`);
+    await client.query(`ALTER TABLE IF EXISTS rides ADD COLUMN IF NOT EXISTS assigned_vehicle VARCHAR(50)`);
 
     await client.query(`
       CREATE TABLE IF NOT EXISTS drivers (

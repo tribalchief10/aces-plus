@@ -1,10 +1,16 @@
 import { useEffect, useState } from 'react';
 import api from '../api/client';
+import { useAuthStore } from '../contexts/authStore';
 
 interface UserRow { user_id: string; email: string; first_name: string; last_name: string; role: string; is_active: boolean; }
 interface Location { location_id: string; location_name: string; latitude: number; longitude: number; is_active: boolean; }
 
 export const AdminPanel = () => {
+  const { user } = useAuthStore();
+  const assignableRoles = user?.role === 'MasterAdmin'
+    ? ['Rider', 'Dispatcher', 'Admin']
+    : ['Rider', 'Dispatcher'];
+  const roleLabel = (r: string) => r === 'Admin' ? 'Director' : r;
   const [users, setUsers] = useState<UserRow[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
   const [analytics, setAnalytics] = useState<any>(null);
@@ -40,7 +46,7 @@ export const AdminPanel = () => {
 
   return (
     <div className="max-w-5xl mx-auto p-6">
-      <h1 className="text-2xl font-bold text-navy mb-6">Admin Panel</h1>
+      <h1 className="text-2xl font-bold text-navy mb-6">Director Panel</h1>
       <div className="flex gap-2 mb-6">
         {(['users','locations','analytics'] as const).map(t => (
           <button key={t} onClick={() => setTab(t)} className={tab === t ? ACTIVE_TAB : INACTIVE_TAB}>
@@ -62,10 +68,13 @@ export const AdminPanel = () => {
                   <td className="px-4 py-3 font-medium">{u.first_name} {u.last_name}</td>
                   <td className="px-4 py-3 text-gray-500 text-xs">{u.email}</td>
                   <td className="px-4 py-3">
-                    <select value={u.role} onChange={e => updateRole(u.user_id, e.target.value)}
-                      className="text-xs border border-gray-200 rounded px-2 py-1">
-                      {['Rider','Driver','Dispatcher','Admin','MasterAdmin'].map(r => <option key={r}>{r}</option>)}
-                    </select>
+                    {u.role === 'MasterAdmin'
+                      ? <span className="text-xs font-semibold text-navy">MasterAdmin</span>
+                      : <select value={u.role} onChange={e => updateRole(u.user_id, e.target.value)}
+                          className="text-xs border border-gray-200 rounded px-2 py-1">
+                          {assignableRoles.map(r => <option key={r} value={r}>{roleLabel(r)}</option>)}
+                        </select>
+                    }
                   </td>
                   <td className="px-4 py-3">
                     <span className={`status-badge ${u.is_active ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>

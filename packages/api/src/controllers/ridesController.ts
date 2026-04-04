@@ -106,44 +106,55 @@ export const createRide = async (req: Request, res: Response): Promise<void> => 
   }
 };
 
+const VALID_VEHICLES = ['Black Van', 'Blue Van', 'Backup'];
+
 export const assignRide = async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
-    const { driver_id } = req.body;
-    if (!driver_id) { res.status(400).json({ error: 'driver_id required' }); return; }
+    const { vehicle } = req.body;
+    if (!vehicle || !VALID_VEHICLES.includes(vehicle)) {
+      res.status(400).json({ error: `vehicle required — must be one of: ${VALID_VEHICLES.join(', ')}` });
+      return;
+    }
 
+    const authReq = req as any;
     const { rows } = await pool.query(
-      `UPDATE rides SET driver_id=$1, ride_status='ASSIGNED', assignment_time=NOW(), updated_at=NOW()
+      `UPDATE rides SET assigned_vehicle=$1, ride_status='ASSIGNED', assignment_time=NOW(), updated_at=NOW()
        WHERE ride_id=$2 AND ride_status='REQUESTED' RETURNING *`,
-      [driver_id, id]
+      [vehicle, id]
     );
     if (!rows[0]) { res.status(404).json({ error: 'Ride not found or already assigned' }); return; }
 
-    await pool.query(`UPDATE drivers SET current_ride_id=$1 WHERE driver_id=$2`, [id, driver_id]);
-
-    const authReq = req as any;
     await pool.query(
       `INSERT INTO ride_logs (log_id, ride_id, actor_id, actor_role, event_type)
        VALUES ($1,$2,$3,'Dispatcher','StatusChange')`,
       [uuidv4(), id, authReq.user.user_id]
     );
 
-    const { rows: tokens } = await pool.query(
-      `SELECT fcm_token, role FROM users WHERE user_id IN ($1,$2)`,
-      [rows[0].rider_id, driver_id]
+    const { rows: riderToken } = await pool.query(
+      `SELECT fcm_token FROM users WHERE user_id=$1`, [rows[0].rider_id]
     );
-    for (const t of tokens) {
-      if (!t.fcm_token) continue;
-      if (t.role === 'Rider') {
-        await sendPushNotification(t.fcm_token, { title: 'Driver Assigned', body: 'A driver is on their way!', data: { ride_id: id } });
-      } else {
-        await sendPushNotification(t.fcm_token, { title: 'New Ride Assigned', body: 'You have a new pickup request.', data: { ride_id: id } });
-      }
+    if (riderToken[0]?.fcm_token) {
+      await sendPushNotification(riderToken[0].fcm_token, {
+        title: 'Ride Assigned',
+        body: `The ${vehicle} is on its way!`,
+        data: { ride_id: id },
+      });
     }
 
-    emitRideUpdate(id, 'ride_status_update', { ride_id: id, status: 'ASSIGNED', ride: rows[0] });
-    emitToDispatchers('ride_updated', { ride_id: id, status: 'ASSIGNED', ride: rows[0] });
-    res.json({ ride: rows[0] });
+    const { rows: updated } = await pool.query(`SELECT r.*,
+      u.first_name || ' ' || u.last_name AS rider_name,
+      pl.location_name AS pickup_name,
+      dl.location_name AS dropoff_name
+      FROM rides r
+      LEFT JOIN users u ON u.user_id = r.rider_id
+      LEFT JOIN campus_locations pl ON pl.location_id = r.pickup_location_id
+      LEFT JOIN campus_locations dl ON dl.location_id = r.dropoff_location_id
+      WHERE r.ride_id=$1`, [id]);
+
+    emitRideUpdate(id, 'ride_status_update', { ride_id: id, status: 'ASSIGNED', ride: updated[0] });
+    emitToDispatchers('ride_updated', { ride_id: id, status: 'ASSIGNED', ride: updated[0] });
+    res.json({ ride: updated[0] });
   } catch (err) {
     logger.error('assignRide error', err);
     res.status(500).json({ error: 'Server error' });
@@ -238,6 +249,7 @@ export const sendMessage = async (req: Request, res: Response): Promise<void> =>
 
     const msg = { log_id, ride_id: id, actor_id: authReq.user.user_id, actor_role: authReq.user.role, message_content, logged_at: new Date().toISOString() };
     emitRideUpdate(id, 'new_message', msg);
+    emitToDispatchers('new_message', msg);
     res.status(201).json({ message: msg });
   } catch (err) {
     logger.error('sendMessage error', err);
@@ -249,18 +261,28 @@ export const triggerEmergency = async (req: Request, res: Response): Promise<voi
   try {
     const authReq = req as any;
     const { id } = req.params;
-    const { latitude, longitude } = req.body;
+    const { rows } = await pool.query(
+      `UPDATE rides SET is_emergency_active=TRUE, updated_at=NOW()
+       WHERE ride_id=$1 AND rider_id=$2 RETURNING *`,
+      [id, authReq.user.user_id]
+    );
+    if (!rows[0]) { res.status(404).json({ error: 'Ride not found' }); return; }
 
-    await pool.query(`UPDATE rides SET is_emergency_active=TRUE, updated_at=NOW() WHERE ride_id=$1`, [id]);
     await pool.query(
-      `INSERT INTO ride_logs (log_id, ride_id, actor_id, actor_role, event_type, is_emergency, message_content)
-       VALUES ($1,$2,$3,$4,'EmergencyAlert',TRUE,$5)`,
-      [uuidv4(), id, authReq.user.user_id, authReq.user.role, `EMERGENCY at ${latitude},${longitude}`]
+      `INSERT INTO ride_logs (log_id, ride_id, actor_id, actor_role, event_type, is_emergency)
+       VALUES ($1,$2,$3,'Rider','Emergency',TRUE)`,
+      [uuidv4(), id, authReq.user.user_id]
     );
 
-    const payload = { ride_id: id, actor_id: authReq.user.user_id, actor_role: authReq.user.role, latitude, longitude, timestamp: new Date().toISOString() };
-    getIO().to('dispatchers').emit('emergency_alert', payload);
-    getIO().to('admins').emit('emergency_alert', payload);
+    const payload = {
+      ride_id: id,
+      rider_name: rows[0].rider_name ?? 'Rider',
+      pickup_latitude: rows[0].pickup_latitude,
+      pickup_longitude: rows[0].pickup_longitude,
+      assigned_vehicle: rows[0].assigned_vehicle,
+    };
+    emitToDispatchers('emergency_alert', payload);
+    emitRideUpdate(id, 'emergency_alert', payload);
     res.json({ success: true });
   } catch (err) {
     logger.error('triggerEmergency error', err);
